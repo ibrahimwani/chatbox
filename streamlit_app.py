@@ -89,10 +89,10 @@ if q:
             scope = tuple(sorted((name,s.hashes.get(name,"demo")) for name in files))
             request = q
             previous = s.get("last_answer_context")
-            followup = re.search(r"\b(how did you|how was (?:that|this)|show (?:me )?(?:the |your )?(?:work|calculation)|explain (?:it|that|this|your answer))\b", q, re.I)
+            followup = re.search(r"\b(how did you|how was (?:that|this)|show (?:me )?(?:the |your )?(?:work|calculation)|(?:put|show|give) (?:it|this|that|these|the results?) (?:in|as) (?:a )?table|compare (?:them|these|those)|explain (?:it|that|this|your answer))\b", q, re.I)
             if followup and previous and previous[0] == scope:
                 request = f"Previous question: {previous[1]}\nPrevious answer: {previous[2]}\nFollow-up: {q}"
-            cache_id = ("brief-v1", provider, model, scope, request)
+            cache_id = ("table-v2", provider, model, scope, request)
             if cache_id not in s.answers:
                 reply, refs = answer(s.db, request, files, key, model, [s.indexes[name] for name in files], provider)
                 s.answers[cache_id] = (reply.split("\n\nUsage notice:")[0], refs)
