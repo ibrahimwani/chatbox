@@ -76,11 +76,47 @@ def fast_answer(ix, q):
                 return f"{target.capitalize()}: {value:,f} across {len(values)} numeric records.", [(i,r) for i,(_,r) in enumerate(entries,1)]
     return None
 
+
+def lowest_stock(ix, question):
+    from decimal import Decimal
+    simple = re.fullmatch(r"(?:please )?(?:(?:which|what) (?:product|item|material)(?: has| with| is)?|(?:show|find|give me)(?: the)? (?:product|item) with) (?:the )?(?:lowest|least|minimum) (?:current )?stock(?: and (?:what is )?its reorder level)?", question.strip(" ?."))
+    if not simple:
+        return None
+    candidates = []
+    groups = set()
+    for row in ix.rows:
+        fields = {}
+        for field in row[2].split(" | "):
+            label, sep, value = field.partition(": ")
+            if sep:
+                fields[re.sub(r"[^a-z0-9]+"," ",label.lower()).strip()] = value.strip()
+        name = next((fields[k] for k in ("product name","item name","material name","product","item","material","description") if k in fields), None)
+        if not name:
+            continue
+        stock = next((fields[k] for k in ("current stock","current stock units","current stock qty","stock on hand","on hand","available stock") if k in fields), None)
+        if stock is None:
+            continue
+        if not re.fullmatch(r"-?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?", stock):
+            return None
+        sku = next((fields[k] for k in ("product code","item code","material code","product id","sku") if k in fields), "")
+        title = name + (" " + sku if sku and sku.casefold() not in name.casefold() else "")
+        groups.add(row[1].rsplit(" row ",1)[0])
+        candidates.append((Decimal(stock.replace(",","")),title,fields.get("reorder level"),row))
+    if len(groups)!=1 or len({r[1] for r in candidates})!=len(candidates):
+        return None
+    least = min(r[0] for r in candidates)
+    winners = [r for r in candidates if r[0]==least]
+    names = ", ".join(r[1] for r in winners)
+    reply = f"{names} {'has' if len(winners)==1 else 'share'} the lowest current stock: {least:,}."
+    if "reorder level" in question:
+        reply += " " + " ".join(f"{r[1]} reorder level: {r[2] or 'not recorded'}." for r in winners)
+    return reply, [(i,r[3]) for i,r in enumerate(winners,1)]
+
 def lookup(indexes, question):
     q = " ".join(question.casefold().split()).rstrip("?.!")
     if len(indexes)==1:
         ix = indexes[0]
-        result = fast_answer(ix, q)
+        result = lowest_stock(ix, q) or fast_answer(ix, q)
         if result:
             return result
         if ix.rows and ix.rows[0][0].lower().endswith(".xlsx"):
