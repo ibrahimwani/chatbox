@@ -1,3 +1,6 @@
+import json
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 import hashlib
 import os
 import streamlit as st
@@ -36,7 +39,32 @@ with st.sidebar:
     files=st.multiselect("Use these files",available,default=[n for n in available if n!="Factory demo.xlsx"] or available)
     st.download_button("Download demo workbook",sample_bytes(),"Factory demo.xlsx")
     st.caption("Uploads are kept for this browser session. General questions send the selected records to Gemini.")
-    key=setting("GEMINI_API_KEY") or st.text_input("Gemini API key for this session",type="password")
+    key = setting("GEMINI_API_KEY")
+    if not key:
+        with st.form("key_form"):
+            key = st.text_input("Gemini API key for this session", type="password").strip()
+            validate = st.form_submit_button("Validate key")
+        if validate:
+            if not key:
+                s.key_status = ("warning", "Enter your Gemini key.")
+            else:
+                request = Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", headers={"x-goog-api-key": key})
+                try:
+                    with urlopen(request, timeout=12) as response:
+                        json.load(response)
+                    s.key_status = ("success", "Gemini key is valid.")
+                except HTTPError as err:
+                    if err.code == 400:
+                        s.key_status = ("error", "Key rejected. Check and re-enter it.")
+                    elif err.code == 403:
+                        s.key_status = ("error", "Gemini denied access. Check key permissions.")
+                    else:
+                        s.key_status = ("warning", "Check unavailable. Try again.")
+                except (OSError, ValueError):
+                    s.key_status = ("warning", "Check unavailable. Try again.")
+        if "key_status" in s:
+            level, message = s.key_status
+            getattr(st, level)(message)
     if st.button("Clear session records and chat"):
         s.db.close()
         s.clear()
