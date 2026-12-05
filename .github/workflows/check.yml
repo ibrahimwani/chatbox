@@ -1,0 +1,24 @@
+name: Check Factory Desk
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m unittest -v test_factory
+      - name: Run Streamlit interface and click sample question
+        run: |
+          python - <<'PY'
+          from streamlit.testing.v1 import AppTest
+          app = AppTest.from_file("streamlit_app.py").run()
+          assert not app.exception, app.exception
+          next(b for b in app.button if "five days" in b.label).click().run()
+          assert not app.exception, app.exception
+          assert any("4 elapsed days" in m.value for m in app.markdown)
+          PY
