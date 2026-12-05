@@ -1,6 +1,3 @@
-import json
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 import hashlib
 import os
 import streamlit as st
@@ -8,9 +5,13 @@ from engine import EXAMPLES, answer, database, ingest
 from sample import sample_bytes
 from document_index import DocumentIndex
 
-st.set_page_config(page_title="Factory Desk",page_icon="?",layout="centered")
-st.title("Factory Desk")
-st.caption("Smart manufacturing � Work orders, quality, inventory and payments")
+st.set_page_config(page_title="Factory Desk",page_icon="⚙️",layout="centered")
+st.title("⚙ Factory Desk")
+st.html("""<style>
+[data-testid="stChatMessage"] {max-width:90%; margin:0 auto 1rem 0; padding:1rem; border-radius:1rem;}
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {width:fit-content; margin:0 0 1rem auto; background:rgba(85,135,220,.14); flex-direction:row-reverse;}
+</style>""")
+st.caption("Smart manufacturing · Work orders, quality, inventory and payments")
 s = st.session_state
 if "db" not in s:
     s.db = database()
@@ -49,33 +50,10 @@ with st.sidebar:
         ix = s.indexes[name]
         st.success(f"{name}: analyzed {len(ix.rows):,} readable records. Ready for questions.")
     st.download_button("Download demo workbook",sample_bytes(),"Factory demo.xlsx")
-    st.caption("Uploads are kept for this browser session. General questions send the selected records to Gemini.")
-    key = setting("GEMINI_API_KEY")
-    if not key:
-        with st.form("key_form"):
-            key = st.text_input("Gemini API key for this session", type="password").strip()
-            validate = st.form_submit_button("Validate key")
-        if validate:
-            if not key:
-                s.key_status = ("warning", "Enter your Gemini key.")
-            else:
-                request = Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", headers={"x-goog-api-key": key})
-                try:
-                    with urlopen(request, timeout=12) as response:
-                        json.load(response)
-                    s.key_status = ("success", "Gemini key is valid.")
-                except HTTPError as err:
-                    if err.code == 400:
-                        s.key_status = ("error", "Key rejected. Check and re-enter it.")
-                    elif err.code == 403:
-                        s.key_status = ("error", "Gemini denied access. Check key permissions.")
-                    else:
-                        s.key_status = ("warning", "Check unavailable. Try again.")
-                except (OSError, ValueError):
-                    s.key_status = ("warning", "Check unavailable. Try again.")
-        if "key_status" in s:
-            level, message = s.key_status
-            getattr(st, level)(message)
+    st.caption("Uploads are kept for this browser session. General questions send selected records to the configured AI provider.")
+    provider = (setting("AI_PROVIDER") or ("gemini" if setting("GEMINI_API_KEY") else "openai" if setting("OPENAI_API_KEY") else "gemini")).lower()
+    key = setting("OPENAI_API_KEY" if provider == "openai" else "GEMINI_API_KEY")
+    model = setting("OPENAI_MODEL" if provider == "openai" else "GEMINI_MODEL")
     if st.button("Clear session records and chat"):
         s.db.close()
         s.clear()
@@ -107,11 +85,12 @@ if q:
         st.write(q)
     with st.chat_message("assistant"):
         try:
-            cache_id = (tuple(sorted(files)), " ".join(q.split()))
+            cache_id = (provider, model, tuple(sorted(files)), " ".join(q.split()))
             if cache_id not in s.answers:
-                reply, refs = answer(s.db, q, files, key, setting("GEMINI_MODEL"), [s.indexes[name] for name in files])
-                s.answers[cache_id] = (reply, refs)
-            reply, refs = s.answers[cache_id]
+                reply, refs = answer(s.db, q, files, key, model, [s.indexes[name] for name in files], provider)
+                s.answers[cache_id] = (reply.split("\n\nUsage notice:")[0], refs)
+            else:
+                reply, refs = s.answers[cache_id]
         except Exception as exc:
             reply, refs = str(exc), []
         show_reply(reply, refs)
