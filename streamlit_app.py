@@ -70,30 +70,35 @@ with st.sidebar:
         s.clear()
         st.rerun()
 
-def show(item):
-    q,reply,refs=item
+def show_reply(reply, refs):
+    st.write(reply)
+    if refs:
+        with st.expander("Show source records"):
+            for i, (name, loc, body) in refs:
+                st.text(f"[{i}] {name} - {loc}\n{body}")
+
+choice = None
+if files == ["Factory demo.xlsx"]:
+    st.caption("Try a verified example")
+    for example in EXAMPLES:
+        if st.button(example):
+            choice = example
+
+for question, reply, refs in s.history:
+    with st.chat_message("user"):
+        st.write(question)
+    with st.chat_message("assistant"):
+        show_reply(reply, refs)
+
+q = st.chat_input("Ask about the selected records") or choice
+if q:
     with st.chat_message("user"):
         st.write(q)
     with st.chat_message("assistant"):
-        st.write(reply)
-        with st.expander("Show source records"):
-            for i,(name,loc,body) in refs:
-                st.text(f"[{i}] {name} � {loc}\n{body}")
-for item in s.history:
-    show(item)
-choice=None
-if files==["Factory demo.xlsx"]:
-    st.caption("Try a verified example")
-    for q in EXAMPLES:
-        if st.button(q):
-            choice=q
-q=st.chat_input("Ask about the selected records") or choice
-if q:
-    try:
-        with st.spinner("Checking the records."):
-            reply,refs=answer(s.db,q,files,key,setting("GEMINI_MODEL"))
-        item=(q,reply,refs)
-        s.history.append(item)
-        show(item)
-    except Exception as exc:
-        st.error(str(exc))
+        try:
+            with st.spinner("Preparing your answer…", show_time=True):
+                reply, refs = answer(s.db, q, files, key, setting("GEMINI_MODEL"))
+        except Exception as exc:
+            reply, refs = str(exc), []
+        show_reply(reply, refs)
+    s.history.append((q, reply, refs))
