@@ -6,6 +6,7 @@ import os
 import streamlit as st
 from engine import EXAMPLES, answer, database, ingest
 from sample import sample_bytes
+from document_index import DocumentIndex
 
 st.set_page_config(page_title="Factory Desk",page_icon="?",layout="centered")
 st.title("Factory Desk")
@@ -23,6 +24,10 @@ def setting(name):
     except FileNotFoundError:
         return os.getenv(name)
 
+if "indexes" not in s:
+    s.indexes = {name: DocumentIndex(s.db, name) for (name,) in s.db.execute("SELECT DISTINCT file FROM evidence")}
+    s.answers = {}
+
 with st.sidebar:
     st.header("Source files")
     uploads = st.file_uploader("Add factory records", type=["xlsx","pdf","docx"],accept_multiple_files=True)
@@ -31,12 +36,18 @@ with st.sidebar:
         digest=hashlib.sha256(raw).hexdigest()
         if s.hashes.get(f.name)!=digest:
             try:
-                ingest(s.db,f.name,raw)
+                with st.spinner("Analyzing document…"):
+                    ingest(s.db,f.name,raw)
+                    s.indexes[f.name] = DocumentIndex(s.db, f.name)
+                    s.answers.clear()
                 s.hashes[f.name]=digest
             except Exception as exc:
                 st.error(f"{f.name}: {exc}")
     available=[r[0] for r in s.db.execute("SELECT DISTINCT file FROM evidence")]
     files=st.multiselect("Use these files",available,default=[n for n in available if n!="Factory demo.xlsx"] or available)
+    for name in files:
+        ix = s.indexes[name]
+        st.success(f"{name}: analyzed {len(ix.rows):,} readable records. Ready for questions.")
     st.download_button("Download demo workbook",sample_bytes(),"Factory demo.xlsx")
     st.caption("Uploads are kept for this browser session. General questions send the selected records to Gemini.")
     key = setting("GEMINI_API_KEY")
@@ -96,8 +107,11 @@ if q:
         st.write(q)
     with st.chat_message("assistant"):
         try:
-            with st.spinner("Preparing your answer…", show_time=True):
-                reply, refs = answer(s.db, q, files, key, setting("GEMINI_MODEL"))
+            cache_id = (tuple(sorted(files)), " ".join(q.split()))
+            if cache_id not in s.answers:
+                reply, refs = answer(s.db, q, files, key, setting("GEMINI_MODEL"), [s.indexes[name] for name in files])
+                s.answers[cache_id] = (reply, refs)
+            reply, refs = s.answers[cache_id]
         except Exception as exc:
             reply, refs = str(exc), []
         show_reply(reply, refs)
