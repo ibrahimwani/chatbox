@@ -71,6 +71,8 @@ def ingest(db,name,raw):
         db.executemany("INSERT INTO evidence VALUES(?,?,?)", records)
     return len(records)
 
+MODEL_CACHE = {}
+
 def gemini(key, question, rows, model=None):
     base = "https://generativelanguage.googleapis.com/v1beta/"
     def call(route, payload=None):
@@ -86,11 +88,21 @@ def gemini(key, question, rows, model=None):
         except (TimeoutError, urllib.error.URLError):
             raise ValueError("Gemini did not respond in time or could not be reached. Please submit your question again.") from None
     if not model:
+        import time
+        import hashlib
+        fingerprint = hashlib.sha256(key.encode()).digest()
+        cached = MODEL_CACHE.get(fingerprint)
+        if cached and cached[0] > time.monotonic():
+            model = cached[1]
+    if not model:
         models = [m["name"] for m in call("models?pageSize=1000").get("models",[]) if "generateContent" in m.get("supportedGenerationMethods",[])]
-        choices = [m for m in models if re.fullmatch(r"models/gemini-[0-9.]+-flash",m)]
+        choices = [m for m in models if re.fullmatch(r"models/gemini-[0-9.]+-flash-lite",m)] or [m for m in models if re.fullmatch(r"models/gemini-[0-9.]+-flash",m)]
         if not choices:
             raise ValueError("No compatible Flash model found. Set GEMINI_MODEL to an available text model.")
         model = sorted(choices)[-1].split("/")[-1]
+        if len(MODEL_CACHE) >= 128:
+            MODEL_CACHE.clear()
+        MODEL_CACHE[fingerprint] = (time.monotonic() + 900, model)
     if not re.fullmatch(r"[a-zA-Z0-9.-]+",model):
         raise ValueError("Invalid model name.")
     evidence = json.dumps([[i,*r] for i,r in enumerate(rows,1)],ensure_ascii=False)
