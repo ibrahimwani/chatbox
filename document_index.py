@@ -28,10 +28,61 @@ class DocumentIndex:
                 scores[i] += 1 / len(hits)
         return [self.rows[i] for i,_ in scores.most_common(24)]
 
+
+def fast_answer(ix, q):
+    clean = re.sub(r"[^\w\s-]", " ", q)
+    clean = " ".join(clean.split())
+    obj = r"(?:(?:this|the|my|uploaded|this uploaded) )?(?:doc|document|workbook|file|spreadsheet|excel|pdf|data|it)"
+    overview = rf"(?:(?:what (?:is|s) |whats ){obj} (?:all )?about|{obj} is about|(?:summari[sz]e|describe|explain) (?:{obj})|(?:give me (?:a |an )?)?(?:brief )?(?:summary|overview)(?: of {obj})?)"
+    if re.fullmatch(overview, clean) and ix.rows:
+        first = ix.rows[0]
+        if first[0].lower().endswith(".xlsx"):
+            names = list(ix.sections)
+            refs = [(i,ix.rows[ix.sections[n]]) for i,n in enumerate(names[:12],1)]
+            fields = dict(p.split(": ",1) for p in first[2].split(" | ") if ": " in p)
+            details = [f"{k}: {v}" for k,v in fields.items() if k.casefold() in ("industry","period","project","title","subject")]
+            desc = ", ".join(f"{n} [{i}]" for i,n in enumerate(names[:12],1))
+            msg = "The workbook covers " + desc + "."
+            if details:
+                msg += " " + ". ".join(details) + " [1]."
+            return msg, refs
+        refs = [(i,r) for i,r in enumerate(ix.rows[:3],1)]
+        return "Opening passages:\n\n" + "\n\n".join(f"{r[2][:250]} [{i}]" for i,r in refs), refs
+    metric = re.fullmatch(r"(?:what (?:is|was) (?:the )?)?(?:total|sum of|average|maximum|minimum) (.+?)(?: (?:in|on) (?:the )?(.+?) sheet)?",clean)
+    if metric and ix.rows and ix.rows[0][0].lower().endswith(".xlsx"):
+        target, section = metric.groups()
+        series = defaultdict(list)
+        for r in ix.rows:
+            sheet = r[1].rsplit(" row ",1)[0]
+            if section and sheet.casefold() != section:
+                continue
+            for field in r[2].split(" | "):
+                label, sep, value = field.partition(": ")
+                if sep and label.casefold().strip() == target:
+                    series[sheet].append((value,r))
+        if len(series)==1:
+            entries = next(iter(series.values()))
+            if all(re.fullmatch(r"-?\d+(?:\.\d+)?",v) for v,_ in entries):
+                from decimal import Decimal
+                values = [Decimal(v) for v,_ in entries]
+                if "average " in clean:
+                    value = sum(values)/len(values)
+                elif "maximum " in clean:
+                    value = max(values)
+                elif "minimum " in clean:
+                    value = min(values)
+                else:
+                    value = sum(values)
+                return f"{target.capitalize()}: {value:,f} across {len(values)} numeric records.", [(i,r) for i,(_,r) in enumerate(entries,1)]
+    return None
+
 def lookup(indexes, question):
     q = " ".join(question.casefold().split()).rstrip("?.!")
     if len(indexes)==1:
         ix = indexes[0]
+        result = fast_answer(ix, q)
+        if result:
+            return result
         if ix.rows and ix.rows[0][0].lower().endswith(".xlsx"):
             sections = list(ix.sections)
             if re.fullmatch(r"(?:what (?:is|are) (?:the )?(?:name|names) of |list |show )?(?:the |all )?(?:first sheet|sheets|sheet names)(?: in (?:this|the) workbook)?(?:[?.].*)?",q):
