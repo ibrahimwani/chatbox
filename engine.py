@@ -77,10 +77,14 @@ def gemini(key, question, rows, model=None):
         data = None if payload is None else json.dumps(payload).encode()
         req = urllib.request.Request(base+route, data=data, headers={"x-goog-api-key":key, "Content-Type":"application/json"})
         try:
-            with urllib.request.urlopen(req,timeout=60) as response:
+            with urllib.request.urlopen(req,timeout=30 if payload else 8) as response:
                 return json.load(response)
         except urllib.error.HTTPError as error:
+            if error.code in (500, 502, 503, 504):
+                raise ValueError("Gemini is temporarily unavailable. Please submit your question again.") from None
             raise ValueError(f"Gemini returned HTTP {error.code}. Check your key, model access, and quota.") from None
+        except (TimeoutError, urllib.error.URLError):
+            raise ValueError("Gemini did not respond in time or could not be reached. Please submit your question again.") from None
     if not model:
         models = [m["name"] for m in call("models?pageSize=1000").get("models",[]) if "generateContent" in m.get("supportedGenerationMethods",[])]
         choices = [m for m in models if re.fullmatch(r"models/gemini-[0-9.]+-flash",m)]
