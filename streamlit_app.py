@@ -1,3 +1,4 @@
+import re
 import hashlib
 import os
 import streamlit as st
@@ -85,12 +86,20 @@ if q:
         st.write(q)
     with st.chat_message("assistant"):
         try:
-            cache_id = (provider, model, tuple(sorted(files)), " ".join(q.split()))
+            scope = tuple(sorted((name,s.hashes.get(name,"demo")) for name in files))
+            request = q
+            previous = s.get("last_answer_context")
+            followup = re.search(r"\b(how did you|how was (?:that|this)|show (?:me )?(?:the |your )?(?:work|calculation)|explain (?:it|that|this|your answer))\b", q, re.I)
+            if followup and previous and previous[0] == scope:
+                request = f"Previous question: {previous[1]}\nPrevious answer: {previous[2]}\nFollow-up: {q}"
+            cache_id = ("brief-v1", provider, model, scope, request)
             if cache_id not in s.answers:
-                reply, refs = answer(s.db, q, files, key, model, [s.indexes[name] for name in files], provider)
+                reply, refs = answer(s.db, request, files, key, model, [s.indexes[name] for name in files], provider)
                 s.answers[cache_id] = (reply.split("\n\nUsage notice:")[0], refs)
             else:
                 reply, refs = s.answers[cache_id]
+            if not followup:
+                s.last_answer_context = (scope, q, reply)
         except Exception as exc:
             reply, refs = str(exc), []
         show_reply(reply, refs)
