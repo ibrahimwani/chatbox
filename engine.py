@@ -108,8 +108,15 @@ def gemini(key, question, rows, model=None):
     except (KeyError,IndexError,TypeError,ValueError):
         raise ValueError("Gemini did not return a usable answer with valid source references. Please retry.") from None
 
-def answer(db,q,files,key="",model=None):
-    rows = [r for r in db.execute("SELECT file,location,body FROM evidence ORDER BY file,rowid") if r[0] in files]
+def answer(db,q,files,key="",model=None,indexes=None):
+    if indexes:
+        from document_index import lookup, evidence_for
+        direct = lookup(indexes, q)
+        if direct:
+            return direct
+        rows = evidence_for(indexes, q)
+    else:
+        rows = [r for r in db.execute("SELECT file,location,body FROM evidence ORDER BY file,rowid") if r[0] in files]
     if not rows:
         raise ValueError("Select or upload a file first.")
     if not q.strip():
