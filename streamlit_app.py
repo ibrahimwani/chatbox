@@ -1,18 +1,25 @@
 import re
 import hashlib
 import os
+from pathlib import Path
+import streamlit.components.v1 as components
 import streamlit as st
 from engine import EXAMPLES, answer, database, ingest
 from sample import sample_bytes
 from document_index import DocumentIndex
 
-st.set_page_config(page_title="Factory Desk",page_icon="⚙️",layout="centered")
-st.title("⚙ Factory Desk")
+st.set_page_config(page_title="FactoryDesk | Drawing Room",page_icon="⚙️",layout="wide")
 st.html("""<style>
-[data-testid="stChatMessage"] {max-width:90%; margin:0 auto 1rem 0; padding:1rem; border-radius:1rem;}
-[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {width:fit-content; margin:0 0 1rem auto; background:rgba(85,135,220,.14); flex-direction:row-reverse;}
+.stApp{background:#092630}.stMainBlockContainer{max-width:1800px;padding:1.2rem 1.3rem}.stAppHeader{height:0;background:transparent}
+.brand{font:750 26px system-ui;color:white;letter-spacing:-1px}.brand b{color:#ff7969}
+.st-key-nav button{color:white;background:#163945;border-color:#375763}.st-key-nav button[aria-pressed=true]{background:#506772}
+.st-key-deskchat,.st-key-dataarea{background:white;color:#152630;border-radius:14px;padding:20px;border:1px solid #dae3e5}
+.part{display:flex;align-items:center;gap:14px;border:1px solid #dde5e8;border-radius:12px;background:#f6f8fa;padding:14px}.part i{font-size:29px;background:#e3ebee;border-radius:8px;padding:12px}.part strong{font:700 24px system-ui}.part small{color:#476674}
+[data-testid=stChatMessage]{max-width:95%;background:#f2f4f5;margin-bottom:14px;border-radius:14px;color:#162734}
+[data-testid=stChatMessage]:has([data-testid=stChatMessageAvatarUser]){margin-left:auto;background:#dfecff;flex-direction:row-reverse;width:fit-content}
+[data-testid=stChatInputSubmitButton]{background:#ff7969!important;color:white!important;border-radius:8px}
+@media(max-width:740px){.stMainBlockContainer{padding:.65rem}.st-key-deskchat{padding:.7rem}}
 </style>""")
-st.caption("Smart manufacturing · Work orders, quality, inventory and payments")
 s = st.session_state
 if "db" not in s:
     s.db = database()
@@ -30,7 +37,14 @@ if "indexes" not in s:
     s.indexes = {name: DocumentIndex(s.db, name) for (name,) in s.db.execute("SELECT DISTINCT file FROM evidence")}
     s.answers = {}
 
-with st.sidebar:
+brand, navigation, docs = st.columns([1.4,3.5,1])
+with brand:
+    st.html('<div class="brand"><b>◢</b> FactoryDesk</div>')
+with navigation:
+    page=st.segmented_control("Workspace",["Chat","Drawing Room","BOM","Records"],default="Drawing Room",label_visibility="collapsed",key="nav") or "Drawing Room"
+with docs:
+    menu=st.popover("Documents",icon=":material/description:")
+with menu:
     st.header("Source files")
     uploads = st.file_uploader("Add factory records", type=["xlsx","pdf","docx"],accept_multiple_files=True)
     for f in uploads:
@@ -67,40 +81,72 @@ def show_reply(reply, refs):
             for i, (name, loc, body) in refs:
                 st.text(f"[{i}] {name} - {loc}\n{body}")
 
-choice = None
-if files == ["Factory demo.xlsx"]:
-    st.caption("Try a verified example")
-    for example in EXAMPLES:
-        if st.button(example):
-            choice = example
+if page in ("BOM","Records"):
+    with st.container(key="dataarea"):
+        if page=="BOM":
+            st.subheader("FL-1001 · Bill of materials")
+            st.dataframe([{"Part":part,"Description":label,"Quantity":qty} for part,label,qty in [("FL-10","Flange body",1),("BR-20","Bolt, M10 × 20",4),("WS-10","Washer, M10",4)]],hide_index=True)
+        else:
+            st.subheader("Source records")
+            st.dataframe([{"File":r[0],"Location":r[1],"Record":r[2]} for name in files for r in s.indexes[name].rows],hide_index=True)
+    st.stop()
+if page=="Drawing Room":
+    drawing,chat=st.columns([1.58,1],gap="small")
+    with drawing:
+        components.html(Path(__file__).with_name("drawing_room.html").read_text(encoding="utf-8"),height=630)
+else:
+    chat=st.container()
+with chat,st.container(key="deskchat"):
+    if page=="Drawing Room":
+        st.html('<div class="part"><i>⚙</i><div><strong>BR-20</strong><br>Bolt, M10 × 20<br><small>FL-1001 · Selected in demo drawing</small></div></div>')
+        with st.expander("View part record"):
+            matches=[r for name in files for r in s.indexes[name].rows if re.search(r"\bBR-20\b",r[2],re.I)]
+            if not matches:
+                st.caption("No matching record in the selected files.")
+            for name,loc,body in matches:
+                st.text(f"{name} · {loc}\n{body}")
+    else:
+        st.subheader("Chat")
+    choice = None
+    if files == ["Factory demo.xlsx"]:
+        with st.expander("Sample questions"):
+            for example in EXAMPLES:
+                if st.button(example):
+                    choice = example
 
-for question, reply, refs in s.history:
-    with st.chat_message("user"):
-        st.write(question)
-    with st.chat_message("assistant"):
-        show_reply(reply, refs)
+    transcript = st.container(height=350 if page=="Drawing Room" else 460,border=False)
+    if not s.history and files==["Factory demo.xlsx"] and "Factory demo.xlsx" not in s.hashes:
+        with transcript, st.chat_message("user"):
+            st.write(EXAMPLES[2])
+        with transcript, st.chat_message("assistant"):
+            show_reply(*answer(s.db,EXAMPLES[2],files,key,model,[s.indexes[files[0]]],provider))
+    for question, reply, refs in s.history:
+        with transcript, st.chat_message("user"):
+            st.write(question)
+        with transcript, st.chat_message("assistant"):
+            show_reply(reply, refs)
 
-q = st.chat_input("Ask about the selected records") or choice
-if q:
-    with st.chat_message("user"):
-        st.write(q)
-    with st.chat_message("assistant"):
-        try:
-            scope = tuple(sorted((name,s.hashes.get(name,"demo")) for name in files))
-            request = q
-            previous = s.get("last_answer_context")
-            followup = re.search(r"\b(how did you|how was (?:that|this)|show (?:me )?(?:the |your )?(?:work|calculation)|(?:put|show|give) (?:it|this|that|these|the results?) (?:in|as) (?:a )?table|compare (?:them|these|those)|explain (?:it|that|this|your answer))\b", q, re.I)
-            if followup and previous and previous[0] == scope:
-                request = f"Previous question: {previous[1]}\nPrevious answer: {previous[2]}\nFollow-up: {q}"
-            cache_id = ("table-v2", provider, model, scope, request)
-            if cache_id not in s.answers:
-                reply, refs = answer(s.db, request, files, key, model, [s.indexes[name] for name in files], provider)
-                s.answers[cache_id] = (reply.split("\n\nUsage notice:")[0], refs)
-            else:
-                reply, refs = s.answers[cache_id]
-            if not followup:
-                s.last_answer_context = (scope, q, reply)
-        except Exception as exc:
-            reply, refs = str(exc), []
-        show_reply(reply, refs)
-    s.history.append((q, reply, refs))
+    q = st.chat_input("Ask a follow-up…") or choice
+    if q:
+        with transcript, st.chat_message("user"):
+            st.write(q)
+        with transcript, st.chat_message("assistant"):
+            try:
+                scope = tuple(sorted((name,s.hashes.get(name,"demo")) for name in files))
+                request = q
+                previous = s.get("last_answer_context")
+                followup = re.search(r"\b(how did you|how was (?:that|this)|show (?:me )?(?:the |your )?(?:work|calculation)|(?:put|show|give) (?:it|this|that|these|the results?) (?:in|as) (?:a )?table|compare (?:them|these|those)|explain (?:it|that|this|your answer))\b", q, re.I)
+                if followup and previous and previous[0] == scope:
+                    request = f"Previous question: {previous[1]}\nPrevious answer: {previous[2]}\nFollow-up: {q}"
+                cache_id = ("table-v2", provider, model, scope, request)
+                if cache_id not in s.answers:
+                    reply, refs = answer(s.db, request, files, key, model, [s.indexes[name] for name in files], provider)
+                    s.answers[cache_id] = (reply.split("\n\nUsage notice:")[0], refs)
+                else:
+                    reply, refs = s.answers[cache_id]
+                if not followup:
+                    s.last_answer_context = (scope, q, reply)
+            except Exception as exc:
+                reply, refs = str(exc), []
+            show_reply(reply, refs)
+        s.history.append((q, reply, refs))
