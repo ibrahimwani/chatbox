@@ -39,7 +39,7 @@ if "indexes" not in s:
     s.answers = {}
 
 if s.pop("open_upload_chat", False):
-    s.nav = "Drawing Room"
+    s.nav = "Chat"
 brand, navigation, docs = st.columns([1.4,3.5,1])
 with brand:
     st.html('<div class="brand"><b>◢</b> FactoryDesk</div>')
@@ -55,6 +55,7 @@ with menu:
     st.header("Source files")
     st.caption("Readable formats: CSV, XLSX, PDF, DOCX, DOC, ODT, RTF, TXT, Markdown, LOG and JSON.")
     uploads = st.file_uploader("Add factory records", accept_multiple_files=True)
+    uploaded = False
     for f in uploads:
         raw=f.getvalue()
         digest=hashlib.sha256(raw).hexdigest()
@@ -77,13 +78,13 @@ with menu:
                             pass
                     details = f"{Path(f.name).suffix.upper().lstrip('.')} · {len(raw):,} bytes · {len(rows):,} extracted records"
                     s.history.append((None, f"**{escape(f.name)}**\n\n{details}\n\n{summary}", []))
-                    if page in ("BOM", "Records"):
-                        s.open_upload_chat = True
+                    uploaded = True
                 s.hashes[f.name]=digest
-                if s.get("open_upload_chat"):
-                    st.rerun()
             except Exception as exc:
                 st.error(f"{f.name}: {exc}")
+    if uploaded and page != "Chat":
+        s.open_upload_chat = True
+        st.rerun()
     available=[r[0] for r in s.db.execute("SELECT DISTINCT file FROM evidence")]
     files=st.multiselect("Use these files",available,default=[n for n in available if n!="Factory demo.xlsx"] or available)
     for name in files:
