@@ -1,4 +1,5 @@
 import re
+from html import escape
 import hashlib
 import os
 from pathlib import Path
@@ -37,6 +38,8 @@ if "indexes" not in s:
     s.indexes = {name: DocumentIndex(s.db, name) for (name,) in s.db.execute("SELECT DISTINCT file FROM evidence")}
     s.answers = {}
 
+if s.pop("open_upload_chat", False):
+    s.nav = "Drawing Room"
 brand, navigation, docs = st.columns([1.4,3.5,1])
 with brand:
     st.html('<div class="brand"><b>◢</b> FactoryDesk</div>')
@@ -48,8 +51,6 @@ provider = (setting("AI_PROVIDER") or ("gemini" if setting("GEMINI_API_KEY") els
 key = setting("OPENAI_API_KEY" if provider == "openai" else "GEMINI_API_KEY")
 model = setting("OPENAI_MODEL" if provider == "openai" else "GEMINI_MODEL")
 
-if 'upload_reports' not in s:
-    s.upload_reports = {}
 with menu:
     st.header("Source files")
     st.caption("Readable formats: CSV, XLSX, PDF, DOCX, DOC, ODT, RTF, TXT, Markdown, LOG and JSON.")
@@ -74,8 +75,13 @@ with menu:
                             summary, _ = gemini(key, question, [(a,b,c[:2000]) for a,b,c in sample], model, provider)
                         except (ValueError, OSError):
                             pass
-                    s.upload_reports[f.name] = (len(raw), len(rows), summary)
+                    details = f"{Path(f.name).suffix.upper().lstrip('.')} · {len(raw):,} bytes · {len(rows):,} extracted records"
+                    s.history.append((None, f"**{escape(f.name)}**\n\n{details}\n\n{summary}", []))
+                    if page in ("BOM", "Records"):
+                        s.open_upload_chat = True
                 s.hashes[f.name]=digest
+                if s.get("open_upload_chat"):
+                    st.rerun()
             except Exception as exc:
                 st.error(f"{f.name}: {exc}")
     available=[r[0] for r in s.db.execute("SELECT DISTINCT file FROM evidence")]
@@ -89,13 +95,6 @@ with menu:
         s.db.close()
         s.clear()
         st.rerun()
-
-if s.upload_reports:
-    with st.expander("Uploaded file summaries", expanded=True):
-        for name, (size, count, summary) in s.upload_reports.items():
-            st.markdown("**" + name + "**")
-            st.caption(f"{Path(name).suffix.upper().lstrip('.')} · {size:,} bytes · {count:,} extracted records")
-            st.write(summary)
 
 def show_reply(reply, refs):
     st.write(reply)
@@ -144,8 +143,9 @@ with chat,st.container(key="deskchat"):
         with transcript, st.chat_message("assistant"):
             show_reply(*answer(s.db,EXAMPLES[2],files,key,model,[s.indexes[files[0]]],provider))
     for question, reply, refs in s.history:
-        with transcript, st.chat_message("user"):
-            st.write(question)
+        if question is not None:
+            with transcript, st.chat_message("user"):
+                st.write(question)
         with transcript, st.chat_message("assistant"):
             show_reply(reply, refs)
 
