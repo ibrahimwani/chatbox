@@ -149,7 +149,24 @@ with chat,st.container(key="deskchat"):
         with transcript, st.chat_message("assistant"):
             show_reply(reply, refs)
 
-    q = st.chat_input("Ask a follow-up…") or choice
+    submission = st.chat_input("Ask a follow-up…", accept_audio=True)
+    q = (submission.text.strip() if submission else "") or choice
+    if submission and submission.audio:
+        try:
+            voice_key = setting("GEMINI_API_KEY")
+            if not voice_key:
+                raise ValueError("Voice input requires the app owner's Gemini API key.")
+            audio = submission.audio.getvalue()
+            if len(audio) > 4_000_000:
+                raise ValueError("Recording is too long. Try a shorter question.")
+            with st.spinner("Transcribing your question…"):
+                spoken = gemini(voice_key, "", [], setting("GEMINI_MODEL"), audio=audio)
+            if not spoken:
+                raise ValueError("No speech detected. Try recording again.")
+            q = " ".join(filter(None, (q, spoken)))
+        except (ValueError, OSError) as exc:
+            st.warning(str(exc))
+            q = None
     if q:
         with transcript, st.chat_message("user"):
             st.write(q)
