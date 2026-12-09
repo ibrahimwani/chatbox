@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import streamlit.components.v1 as components
 import streamlit as st
-from engine import EXAMPLES, answer, database, ingest
+from engine import EXAMPLES, answer, database, gemini, ingest
 from sample import sample_bytes
 from document_index import DocumentIndex
 
@@ -44,9 +44,16 @@ with navigation:
     page=st.segmented_control("Workspace",["Chat","Drawing Room","BOM","Records"],default="Drawing Room",label_visibility="collapsed",key="nav") or "Drawing Room"
 with docs:
     menu=st.popover("Documents",icon=":material/description:")
+provider = (setting("AI_PROVIDER") or ("gemini" if setting("GEMINI_API_KEY") else "openai" if setting("OPENAI_API_KEY") else "gemini")).lower()
+key = setting("OPENAI_API_KEY" if provider == "openai" else "GEMINI_API_KEY")
+model = setting("OPENAI_MODEL" if provider == "openai" else "GEMINI_MODEL")
+
+if 'upload_reports' not in s:
+    s.upload_reports = {}
 with menu:
     st.header("Source files")
-    uploads = st.file_uploader("Add factory records", type=["xlsx","pdf","docx"],accept_multiple_files=True)
+    st.caption("Readable formats: CSV, XLSX, PDF, DOCX, DOC, ODT, RTF, TXT, Markdown, LOG and JSON.")
+    uploads = st.file_uploader("Add factory records", accept_multiple_files=True)
     for f in uploads:
         raw=f.getvalue()
         digest=hashlib.sha256(raw).hexdigest()
@@ -56,6 +63,18 @@ with menu:
                     ingest(s.db,f.name,raw)
                     s.indexes[f.name] = DocumentIndex(s.db, f.name)
                     s.answers.clear()
+                    rows = s.indexes[f.name].rows
+                    sample = rows if len(rows) <= 60 else [rows[i * (len(rows)-1) // 59] for i in range(60)]
+                    summary = "Opening record: " + rows[0][2][:400]
+                    if key:
+                        try:
+                            question = ("Write a brief overview of this uploaded file. State its subject and essential facts "
+                                        "and figures with units. Do not infer whole-file totals from excerpts. "
+                                        + ("These records are sampled." if len(sample) < len(rows) else "All extracted records are included."))
+                            summary, _ = gemini(key, question, [(a,b,c[:2000]) for a,b,c in sample], model, provider)
+                        except (ValueError, OSError):
+                            pass
+                    s.upload_reports[f.name] = (len(raw), len(rows), summary)
                 s.hashes[f.name]=digest
             except Exception as exc:
                 st.error(f"{f.name}: {exc}")
@@ -66,13 +85,17 @@ with menu:
         st.success(f"{name}: analyzed {len(ix.rows):,} readable records. Ready for questions.")
     st.download_button("Download demo workbook",sample_bytes(),"Factory demo.xlsx")
     st.caption("Uploads are kept for this browser session. General questions send selected records to the configured AI provider.")
-    provider = (setting("AI_PROVIDER") or ("gemini" if setting("GEMINI_API_KEY") else "openai" if setting("OPENAI_API_KEY") else "gemini")).lower()
-    key = setting("OPENAI_API_KEY" if provider == "openai" else "GEMINI_API_KEY")
-    model = setting("OPENAI_MODEL" if provider == "openai" else "GEMINI_MODEL")
     if st.button("Clear session records and chat"):
         s.db.close()
         s.clear()
         st.rerun()
+
+if s.upload_reports:
+    with st.expander("Uploaded file summaries", expanded=True):
+        for name, (size, count, summary) in s.upload_reports.items():
+            st.markdown("**" + name + "**")
+            st.caption(f"{Path(name).suffix.upper().lstrip('.')} · {size:,} bytes · {count:,} extracted records")
+            st.write(summary)
 
 def show_reply(reply, refs):
     st.write(reply)
