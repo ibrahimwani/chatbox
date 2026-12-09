@@ -1,4 +1,7 @@
+import csv
 import io
+import subprocess
+from tempfile import TemporaryDirectory
 import json
 import re
 import sqlite3
@@ -30,7 +33,41 @@ def extract(name, raw):
             if sum(f.file_size for f in archive.infolist()) > 60_000_000:
                 raise ValueError("The expanded document exceeds 60 MB.")
         stream.seek(0)
-    if ext == ".xlsx":
+    if ext in (".doc", ".odt", ".rtf"):
+        with TemporaryDirectory() as folder:
+            source = Path(folder) / ("upload" + ext)
+            source.write_bytes(raw)
+            try:
+                subprocess.run(["soffice", "-env:UserInstallation=" + (Path(folder) / "profile").as_uri(),
+                                "--headless", "--convert-to", "docx", "--outdir", folder, str(source)],
+                               capture_output=True, check=True, timeout=25)
+                converted = source.with_suffix(".docx").read_bytes()
+            except (OSError, subprocess.SubprocessError):
+                raise ValueError("Word conversion failed. Save the document as DOCX and try again.") from None
+        yield from extract("converted.docx", converted)
+    elif ext == ".csv":
+        try:
+            contents = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            contents = raw.decode("cp1252")
+        try:
+            dialect = csv.Sniffer().sniff(contents[:8192], delimiters=",;\t")
+        except csv.Error:
+            dialect = csv.excel
+        reader = csv.reader(io.StringIO(contents, newline=""), dialect, strict=True)
+        headers = next((row for row in reader if any(cell.strip() for cell in row)), [])
+        for row in reader:
+            fields = [f"{(headers[i].strip() if i < len(headers) else '') or f'Column {i+1}'}: {cell}" for i,cell in enumerate(row) if cell.strip()]
+            if fields:
+                yield f"CSV row {reader.line_num}", " | ".join(fields)
+    elif ext in (".txt", ".md", ".log"):
+        for n, line in enumerate(raw.decode("utf-8-sig").splitlines(), 1):
+            yield f"line {n}", line
+    elif ext == ".json":
+        data = json.load(stream)
+        for n, item in enumerate(data if isinstance(data, list) else [data], 1):
+            yield f"record {n}", json.dumps(item, ensure_ascii=False)
+    elif ext == ".xlsx":
         book = load_workbook(stream, read_only=True, data_only=True)
         try:
             for sheet in book:
@@ -55,7 +92,7 @@ def extract(name, raw):
             for r,row in enumerate(table.rows,1):
                 yield f"table {n} row {r}", " | ".join(c.text for c in row.cells)
     else:
-        raise ValueError("Choose an XLSX, PDF or DOCX file.")
+        raise ValueError("This format cannot be analyzed. Export it as PDF, DOCX, CSV, XLSX or plain text.")
 
 def ingest(db,name,raw):
     records = []
