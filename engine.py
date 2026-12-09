@@ -1,3 +1,4 @@
+import base64
 import csv
 import io
 import subprocess
@@ -117,7 +118,7 @@ def quota_notice(headers):
             return f"Usage notice: {count} {label} remaining in the current API rate-limit window."
     return ""
 
-def gemini(key, question, rows, model=None, provider="gemini"):
+def gemini(key, question, rows, model=None, provider="gemini", audio=None):
     base = "https://generativelanguage.googleapis.com/v1beta/"
     notice = ""
     def call(route, payload=None):
@@ -165,6 +166,15 @@ def gemini(key, question, rows, model=None, provider="gemini"):
         MODEL_CACHE[fingerprint] = (time.monotonic() + 900, model)
     if not re.fullmatch(r"[a-zA-Z0-9.-]+",model):
         raise ValueError("Invalid model name.")
+    if audio is not None:
+        payload = {"contents":[{"parts":[
+            {"text":"Transcribe the spoken question verbatim. Return only the transcription, or empty text if no speech is audible."},
+            {"inlineData":{"mimeType":"audio/wav","data":base64.b64encode(audio).decode("ascii")}}
+        ]}]}
+        response = call("models/"+model+":generateContent", payload)
+        candidates = response.get("candidates", [])
+        parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
+        return "".join(part.get("text", "") for part in parts).strip()
     evidence = json.dumps([[i,*r] for i,r in enumerate(rows,1)],ensure_ascii=False)
     if len(evidence)>220000:
         raise ValueError("This selection exceeds the question size limit. Select fewer files or split the workbook.")
