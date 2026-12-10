@@ -152,7 +152,7 @@ with chat,st.container(key="deskchat"):
             with transcript, st.chat_message("user"):
                 st.write(question)
         with transcript, st.chat_message("assistant"):
-            show_reply(reply, refs, uploaded=question is None)
+            show_reply(reply, refs)
 
     submission = st.chat_input("Ask a follow-up…", accept_audio=True)
     q = (submission.text.strip() if submission else "") or choice
