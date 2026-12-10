@@ -66,18 +66,8 @@ with menu:
                     s.indexes[f.name] = DocumentIndex(s.db, f.name)
                     s.answers.clear()
                     rows = s.indexes[f.name].rows
-                    sample = rows if len(rows) <= 60 else [rows[i * (len(rows)-1) // 59] for i in range(60)]
-                    summary = "Opening record: " + rows[0][2][:400]
-                    if key:
-                        try:
-                            question = ("Write a brief overview of this uploaded file. State its subject and essential facts "
-                                        "and figures with units. Do not infer whole-file totals from excerpts. "
-                                        + ("These records are sampled." if len(sample) < len(rows) else "All extracted records are included."))
-                            summary, _ = gemini(key, question, [(a,b,c[:2000]) for a,b,c in sample], model, provider)
-                        except (ValueError, OSError):
-                            pass
                     details = f"{Path(f.name).suffix.upper().lstrip('.')} · {len(raw):,} bytes · {len(rows):,} extracted records"
-                    s.history.append((None, f"**{escape(f.name)}**\n\n{details}\n\n{summary}", list(enumerate(rows, 1))))
+                    s.history.append((None, f"**{escape(f.name)}**\n\n{details}", list(enumerate(rows, 1))))
                     uploaded = True
                 s.hashes[f.name]=digest
             except Exception as exc:
@@ -100,8 +90,7 @@ with menu:
 def show_reply(reply, refs, uploaded=False):
     st.write(reply)
     if uploaded and refs:
-        with st.expander(f"Complete extracted contents ({len(refs):,} records)"):
-            st.text("\n\n".join(f"{loc}\n{body}" for _, (_, loc, body) in refs))
+        st.text("\n\n".join(f"{loc}\n{body}" for _, (_, loc, body) in refs))
         return
     if refs:
         with st.expander("Show source records"):
