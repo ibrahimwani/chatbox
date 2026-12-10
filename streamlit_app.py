@@ -77,7 +77,7 @@ with menu:
                         except (ValueError, OSError):
                             pass
                     details = f"{Path(f.name).suffix.upper().lstrip('.')} · {len(raw):,} bytes · {len(rows):,} extracted records"
-                    s.history.append((None, f"**{escape(f.name)}**\n\n{details}\n\n{summary}", []))
+                    s.history.append((None, f"**{escape(f.name)}**\n\n{details}\n\n{summary}", list(enumerate(rows, 1))))
                     uploaded = True
                 s.hashes[f.name]=digest
             except Exception as exc:
@@ -97,8 +97,12 @@ with menu:
         s.clear()
         st.rerun()
 
-def show_reply(reply, refs):
+def show_reply(reply, refs, uploaded=False):
     st.write(reply)
+    if uploaded and refs:
+        with st.expander(f"Complete extracted contents ({len(refs):,} records)"):
+            st.text("\n\n".join(f"{loc}\n{body}" for _, (_, loc, body) in refs))
+        return
     if refs:
         with st.expander("Show source records"):
             for i, (name, loc, body) in refs:
@@ -148,7 +152,7 @@ with chat,st.container(key="deskchat"):
             with transcript, st.chat_message("user"):
                 st.write(question)
         with transcript, st.chat_message("assistant"):
-            show_reply(reply, refs)
+            show_reply(reply, refs, uploaded=question is None)
 
     submission = st.chat_input("Ask a follow-up…", accept_audio=True)
     q = (submission.text.strip() if submission else "") or choice
