@@ -140,7 +140,19 @@ if page in MODULES and page != "AI Factory Manager":
 if page in ("BOM","Records"):
     with st.container(key="dataarea"):
         if page=="BOM":
-            st.subheader("FL-1001 · Bill of materials")
+            st.subheader("Bill of materials")
+            bom_rows = [
+                {"File": name, "Location": location, "Record": body}
+                for filename in files
+                for name, location, body in s.indexes[filename].rows
+                if re.search(r"\b(?:bom|bill of materials)\b", location.replace("_", " "), re.I)
+            ]
+            if bom_rows:
+                st.dataframe(bom_rows, hide_index=True)
+                st.stop()
+            if any(name != "Factory demo.xlsx" for name in files):
+                st.info("The selected files have no sheet named BOM or Bill of Materials.")
+            st.caption("Built-in example · FL-1001 flange assembly")
             st.dataframe([{"Part":part,"Description":label,"Quantity":qty} for part,label,qty in [("FL-10","Flange body",1),("BR-20","Bolt, M10 × 20",4),("WS-10","Washer, M10",4)]],hide_index=True)
         else:
             st.subheader("Source records")
