@@ -12,7 +12,7 @@ from factory_records import factory_page
 
 st.set_page_config(page_title="FactoryDesk | Drawing Room",page_icon="⚙️",layout="wide")
 st.html("""<style>
-.stApp{background:#092630}.stMainBlockContainer{max-width:1800px;padding:1.2rem 1.3rem}.stAppHeader{height:0;background:transparent}
+.stApp{background:#092630}.stMainBlockContainer{max-width:1800px;padding:4.25rem 1.3rem 1.2rem}.stAppHeader{background:#092630}
 .brand{font:750 26px system-ui;color:white;letter-spacing:-1px}.brand b{color:#ff7969}
 .st-key-nav button{color:white;background:#163945;border-color:#375763}.st-key-nav button[aria-pressed=true]{background:#506772}
 .st-key-deskchat,.st-key-dataarea{background:white;color:#152630;border-radius:14px;padding:20px;border:1px solid #dae3e5}
@@ -20,7 +20,7 @@ st.html("""<style>
 [data-testid=stChatMessage]{max-width:95%;background:#f2f4f5;margin-bottom:14px;border-radius:14px;color:#162734}
 [data-testid=stChatMessage]:has([data-testid=stChatMessageAvatarUser]){margin-left:auto;background:#dfecff;flex-direction:row-reverse;width:fit-content}
 [data-testid=stChatInputSubmitButton]{background:#ff7969!important;color:white!important;border-radius:8px}
-@media(max-width:740px){.stMainBlockContainer{padding:.65rem}.st-key-deskchat{padding:.7rem}}
+@media(max-width:740px){.stMainBlockContainer{padding:4.25rem .65rem .65rem}.st-key-deskchat{padding:.7rem}}
 </style>""")
 s = st.session_state
 if "db" not in s:
