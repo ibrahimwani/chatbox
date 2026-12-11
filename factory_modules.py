@@ -41,6 +41,26 @@ def excel_export(records):
     book.save(output)
     return output.getvalue()
 
+def show_records(st, records, key):
+    if not records:
+        return
+    page_size = 20
+    pages = (len(records) + page_size - 1) // page_size
+    page = st.selectbox("Record page", range(1, pages + 1),
+                        format_func=lambda number: f"{number} of {pages}", key=f"{key}_page")
+    start = (page - 1) * page_size
+    visible = records[start:start + page_size]
+    st.caption(f"Records {start + 1:,}–{start + len(visible):,} of {len(records):,}")
+    st.dataframe([{"File": name, "Location": location, "Record": body}
+                  for name, location, body in visible], hide_index=True, height=440)
+    row = st.selectbox("Read a full record", range(len(visible)), index=None,
+                       format_func=lambda i: f"{start + i + 1}. {visible[i][1]}",
+                       key=f"{key}_row_{page}")
+    if row is not None:
+        name, location, body = visible[row]
+        st.text(f"{name} · {location}")
+        st.text(body)
+
 def show_module(st, module, rows):
     st.subheader(module)
     st.caption(MODULES[module][1])
@@ -49,8 +69,7 @@ def show_module(st, module, rows):
     if not records:
         st.info("Use Documents to upload and select source files for this module.")
         return
-    st.dataframe([{"File": name, "Location": location, "Record": body}
-                  for name, location, body in records], hide_index=True)
+    show_records(st, records, module)
     st.download_button("Download source records (.xlsx)", lambda: excel_export(records),
                        "factorydesk-records.xlsx",
                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
