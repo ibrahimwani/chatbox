@@ -8,7 +8,9 @@ import streamlit as st
 from engine import EXAMPLES, answer, database, gemini, ingest
 from sample import sample_bytes
 from document_index import DocumentIndex
-from factory_records import factory_page
+from factory_records import factory_page, connect, initialize
+from contextlib import closing
+import sqlite3
 
 st.set_page_config(page_title="FactoryDesk | Drawing Room",page_icon="⚙️",layout="wide")
 st.html("""<style>
@@ -57,11 +59,17 @@ provider = (setting("AI_PROVIDER") or ("gemini" if setting("GEMINI_API_KEY") els
 key = setting("OPENAI_API_KEY" if provider == "openai" else "GEMINI_API_KEY")
 model = setting("OPENAI_MODEL" if provider == "openai" else "GEMINI_MODEL")
 
+factory_path = setting("FACTORY_DB_PATH")
+allowed = {email.strip().casefold() for email in (setting("FACTORY_ADMIN_EMAILS") or "").split(",") if email.strip()}
+factory_access = bool(factory_path and allowed and st.user.is_logged_in
+                      and str(st.user.get("email", "")).casefold() in allowed
+                      and st.user.get("email_verified") is True)
+
 with menu:
     st.header("Source files")
     st.caption("Readable formats: CSV, XLSX, PDF, DOCX, DOC, ODT, RTF, TXT, Markdown, LOG and JSON.")
     uploads = st.file_uploader("Add factory records", accept_multiple_files=True)
-    uploaded = False
+    uploaded = []
     for f in uploads:
         raw=f.getvalue()
         digest=hashlib.sha256(raw).hexdigest()
@@ -74,15 +82,19 @@ with menu:
                     rows = s.indexes[f.name].rows
                     details = f"{Path(f.name).suffix.upper().lstrip('.')} · {len(raw):,} bytes · {len(rows):,} extracted records"
                     s.history.append((None, f"**{escape(f.name)}**\n\n{details}", list(enumerate(rows, 1))))
-                    uploaded = True
+                    uploaded.append(f.name)
                 s.hashes[f.name]=digest
             except Exception as exc:
                 st.error(f"{f.name}: {exc}")
+    if uploaded:
+        s.selected_sources = list(dict.fromkeys([n for n in s.get("selected_sources", []) if n != "Factory demo.xlsx"] + uploaded))
     if uploaded and page != "Chat":
         s.open_upload_chat = True
         st.rerun()
     available=[r[0] for r in s.db.execute("SELECT DISTINCT file FROM evidence")]
-    files=st.multiselect("Use these files",available,default=[n for n in available if n!="Factory demo.xlsx"] or available)
+    if "selected_sources" not in s:
+        s.selected_sources = [n for n in available if n != "Factory demo.xlsx"] or available
+    files = st.multiselect("Use these files", available, key="selected_sources")
     for name in files:
         ix = s.indexes[name]
         st.success(f"{name}: analyzed {len(ix.rows):,} readable records. Ready for questions.")
@@ -92,6 +104,25 @@ with menu:
         s.db.close()
         s.clear()
         st.rerun()
+
+def machine_count(question):
+    intent = re.fullmatch(r"(?:(?:how many|count|number of|total)\s+)(?:(registered|running|idle|maintenance|breakdown)\s+)?machines?(?: (?:are )?(running|idle|under maintenance|in breakdown|registered|there))?[?.!]*", question.strip(), re.I)
+    if not intent:
+        return None
+    if not factory_access:
+        return "Factory machine counts require a configured database and an approved sign-in.", []
+    status = next((value.lower() for value in intent.groups() if value), "")
+    status = {"under maintenance": "maintenance", "in breakdown": "breakdown"}.get(status, status)
+    try:
+        initialize(factory_path)
+        with closing(connect(factory_path)) as db:
+            if status in ("", "registered", "there"):
+                count = db.execute("SELECT COUNT(*) FROM machines").fetchone()[0]
+                return f"Registered machines: {count}.", []
+            count = db.execute("SELECT COUNT(*) FROM machines WHERE lower(status)=?", (status,)).fetchone()[0]
+            return f"Machines with status {status}: {count}.", []
+    except sqlite3.Error:
+        return "The Factory database is currently unavailable.", []
 
 def show_reply(reply, refs, uploaded=False):
     st.write(reply)
@@ -105,14 +136,13 @@ def show_reply(reply, refs, uploaded=False):
 
 if page == "Factory":
     with st.container(key="dataarea"):
-        path = setting("FACTORY_DB_PATH")
-        allowed = {email.strip().casefold() for email in (setting("FACTORY_ADMIN_EMAILS") or "").split(",") if email.strip()}
-        if path and allowed:
+        st.caption("Machine registry and readings. Uploaded workbooks are available in Records.")
+        if factory_path and allowed:
             if not st.user.is_logged_in:
                 if st.button("Sign in for factory records"):
                     st.login()
-            elif str(st.user.get("email", "")).casefold() in allowed and st.user.get("email_verified") is True:
-                factory_page(st, path)
+            elif factory_access:
+                factory_page(st, factory_path)
                 if st.button("Sign out"):
                     st.logout()
             else:
@@ -197,7 +227,10 @@ with chat,st.container(key="deskchat"):
                 if followup and previous and previous[0] == scope:
                     request = f"Previous question: {previous[1]}\nPrevious answer: {previous[2]}\nFollow-up: {q}"
                 cache_id = ("table-v2", provider, model, scope, request)
-                if cache_id not in s.answers:
+                factory_result = machine_count(q)
+                if factory_result is not None:
+                    reply, refs = factory_result
+                elif cache_id not in s.answers:
                     reply, refs = answer(s.db, request, files, key, model, [s.indexes[name] for name in files], provider)
                     s.answers[cache_id] = (reply.split("\n\nUsage notice:")[0], refs)
                 else:
