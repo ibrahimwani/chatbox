@@ -7,11 +7,12 @@ import streamlit.components.v1 as components
 import streamlit as st
 from engine import EXAMPLES, answer, database, gemini, ingest
 from sample import sample_bytes
+from factory_modules import MODULES, show_module
 from document_index import DocumentIndex
 
 st.set_page_config(page_title="FactoryDesk | Drawing Room",page_icon="⚙️",layout="wide")
 st.html("""<style>
-.stApp{background:#092630}.stMainBlockContainer{max-width:1800px;padding:1.2rem 1.3rem}.stAppHeader{height:0;background:transparent}
+.stApp{background:#092630}.stMainBlockContainer{max-width:1800px;padding:4.25rem 1.3rem 1.2rem}.stAppHeader{background:#092630}
 .brand{font:750 26px system-ui;color:white;letter-spacing:-1px}.brand b{color:#ff7969}
 .st-key-nav button{color:white;background:#163945;border-color:#375763}.st-key-nav button[aria-pressed=true]{background:#506772}
 .st-key-deskchat,.st-key-dataarea{background:white;color:#152630;border-radius:14px;padding:20px;border:1px solid #dae3e5}
@@ -19,7 +20,7 @@ st.html("""<style>
 [data-testid=stChatMessage]{max-width:95%;background:#f2f4f5;margin-bottom:14px;border-radius:14px;color:#162734}
 [data-testid=stChatMessage]:has([data-testid=stChatMessageAvatarUser]){margin-left:auto;background:#dfecff;flex-direction:row-reverse;width:fit-content}
 [data-testid=stChatInputSubmitButton]{background:#ff7969!important;color:white!important;border-radius:8px}
-@media(max-width:740px){.stMainBlockContainer{padding:.65rem}.st-key-deskchat{padding:.7rem}}
+@media(max-width:740px){.stMainBlockContainer{padding:4.25rem .65rem .65rem}.st-key-deskchat{padding:.7rem}}
 </style>""")
 s = st.session_state
 if "db" not in s:
@@ -43,8 +44,9 @@ if s.pop("open_upload_chat", False):
 brand, navigation, docs = st.columns([1.4,3.5,1])
 with brand:
     st.html('<div class="brand"><b>◢</b> FactoryDesk</div>')
-with navigation:
-    page=st.segmented_control("Workspace",["Chat","Drawing Room","BOM","Records"],default="Drawing Room",label_visibility="collapsed",key="nav") or "Drawing Room"
+with st.sidebar:
+    st.header("FactoryDesk 2.0")
+    page = st.radio("Workspace", ("Chat", "Drawing Room", "BOM", "Records", *MODULES), index=1, key="nav")
 with docs:
     menu=st.popover("Documents",icon=":material/description:")
 provider = (setting("AI_PROVIDER") or ("gemini" if setting("GEMINI_API_KEY") else "openai" if setting("OPENAI_API_KEY") else "gemini")).lower()
@@ -97,6 +99,11 @@ def show_reply(reply, refs, uploaded=False):
             for i, (name, loc, body) in refs:
                 st.text(f"[{i}] {name} - {loc}\n{body}")
 
+if page in MODULES and page != "AI Factory Manager":
+    with st.container(key="dataarea"):
+        show_module(st, page, [row for name in files for row in s.indexes[name].rows])
+    st.stop()
+
 if page in ("BOM","Records"):
     with st.container(key="dataarea"):
         if page=="BOM":
@@ -122,7 +129,7 @@ with chat,st.container(key="deskchat"):
             for name,loc,body in matches:
                 st.text(f"{name} · {loc}\n{body}")
     else:
-        st.subheader("Chat")
+        st.subheader("AI Factory Manager" if page == "AI Factory Manager" else "Chat")
     choice = None
     if files == ["Factory demo.xlsx"]:
         with st.expander("Sample questions"):
