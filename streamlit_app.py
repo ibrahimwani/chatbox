@@ -110,7 +110,31 @@ def show_reply(reply, refs, uploaded=False):
 
 if page in MODULES and page != "AI Factory Manager":
     with st.container(key="dataarea"):
-        show_module(st, page, [row for name in files for row in s.indexes[name].rows])
+        selected_indexes = [s.indexes[name] for name in files]
+        source_rows = [row for index in selected_indexes for row in index.rows]
+        show_module(st, page, source_rows)
+        if source_rows:
+            with st.expander(f"All selected document records ({len(source_rows):,})"):
+                st.dataframe(
+                    [{"File": name, "Location": location, "Record": body}
+                     for name, location, body in source_rows],
+                    hide_index=True,
+                )
+            scope = tuple((name, s.hashes.get(name)) for name in files)
+            question = st.chat_input("Ask this module about your documents", key="module_question")
+            if question:
+                try:
+                    reply, refs = answer(s.db, question, files, key, model, selected_indexes, provider)
+                except (ValueError, OSError) as exc:
+                    reply, refs = str(exc), []
+                s.module_reply = (page, scope, question, reply, refs)
+                s.history.append((question, reply, refs))
+            result = s.get("module_reply")
+            if result and result[:2] == (page, scope):
+                with st.chat_message("user"):
+                    st.write(result[2])
+                with st.chat_message("assistant"):
+                    show_reply(result[3], result[4])
     st.stop()
 
 if page in ("BOM","Records"):
