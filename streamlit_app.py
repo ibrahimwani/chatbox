@@ -16,6 +16,7 @@ st.html("""<style>
 .brand{font:750 26px system-ui;color:white;letter-spacing:-1px}.brand b{color:#ff7969}
 .st-key-nav button{color:white;background:#163945;border-color:#375763}.st-key-nav button[aria-pressed=true]{background:#506772}
 .st-key-deskchat,.st-key-dataarea{background:white;color:#152630;border-radius:14px;padding:20px;border:1px solid #dae3e5}
+.st-key-deskchat [data-testid="stChatMessage"] :is(p,pre,code,li,td,th){color:#162734}
 .part{display:flex;align-items:center;gap:14px;border:1px solid #dde5e8;border-radius:12px;background:#f6f8fa;padding:14px}.part i{font-size:29px;background:#e3ebee;border-radius:8px;padding:12px}.part strong{font:700 24px system-ui}.part small{color:#476674}
 [data-testid=stChatMessage]{max-width:95%;background:#f2f4f5;margin-bottom:14px;border-radius:14px;color:#162734}
 [data-testid=stChatMessage]:has([data-testid=stChatMessageAvatarUser]){margin-left:auto;background:#dfecff;flex-direction:row-reverse;width:fit-content}
@@ -92,7 +93,8 @@ with menu:
 def show_reply(reply, refs, uploaded=False):
     st.write(reply)
     if uploaded and refs:
-        st.text("\n\n".join(f"{loc}\n{body}" for _, (_, loc, body) in refs))
+        report = "\n\n".join(f"{loc}\n{body}" for _, (_, loc, body) in refs)
+        st.html(f'<pre style="color:#162734;background:#f2f4f5;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0">{escape(report)}</pre>')
         return
     if refs:
         with st.expander("Show source records"):
