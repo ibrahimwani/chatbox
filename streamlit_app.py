@@ -8,6 +8,7 @@ import streamlit as st
 from engine import EXAMPLES, answer, database, gemini, ingest
 from sample import sample_bytes
 from document_index import DocumentIndex
+from factory_records import factory_page
 
 st.set_page_config(page_title="FactoryDesk | Drawing Room",page_icon="⚙️",layout="wide")
 st.html("""<style>
@@ -44,7 +45,7 @@ brand, navigation, docs = st.columns([1.4,3.5,1])
 with brand:
     st.html('<div class="brand"><b>◢</b> FactoryDesk</div>')
 with navigation:
-    page=st.segmented_control("Workspace",["Chat","Drawing Room","BOM","Records"],default="Drawing Room",label_visibility="collapsed",key="nav") or "Drawing Room"
+    page=st.segmented_control("Workspace",["Chat","Drawing Room","BOM","Records","Factory"],default="Drawing Room",label_visibility="collapsed",key="nav") or "Drawing Room"
 with docs:
     menu=st.popover("Documents",icon=":material/description:")
 provider = (setting("AI_PROVIDER") or ("gemini" if setting("GEMINI_API_KEY") else "openai" if setting("OPENAI_API_KEY") else "gemini")).lower()
@@ -96,6 +97,24 @@ def show_reply(reply, refs, uploaded=False):
         with st.expander("Show source records"):
             for i, (name, loc, body) in refs:
                 st.text(f"[{i}] {name} - {loc}\n{body}")
+
+if page == "Factory":
+    with st.container(key="dataarea"):
+        path = setting("FACTORY_DB_PATH")
+        allowed = {email.strip().casefold() for email in (setting("FACTORY_ADMIN_EMAILS") or "").split(",") if email.strip()}
+        if path and allowed:
+            if not st.user.is_logged_in:
+                if st.button("Sign in for factory records"):
+                    st.login()
+            elif str(st.user.get("email", "")).casefold() in allowed and st.user.get("email_verified") is True:
+                factory_page(st, path)
+                if st.button("Sign out"):
+                    st.logout()
+            else:
+                st.error("Factory records access requires an approved, verified email.")
+        else:
+            st.info("Factory records require a database path and an administrator allowlist.")
+    st.stop()
 
 if page in ("BOM","Records"):
     with st.container(key="dataarea"):
