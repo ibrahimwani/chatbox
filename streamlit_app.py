@@ -7,7 +7,7 @@ import streamlit.components.v1 as components
 import streamlit as st
 from engine import EXAMPLES, answer, database, gemini, ingest
 from sample import sample_bytes
-from factory_modules import MODULES, show_module
+from factory_modules import MODULES, show_module, show_records
 from document_index import DocumentIndex
 
 st.set_page_config(page_title="FactoryDesk | Drawing Room",page_icon="⚙️",layout="wide")
@@ -115,11 +115,7 @@ if page in MODULES and page != "AI Factory Manager":
         show_module(st, page, source_rows)
         if source_rows:
             with st.expander(f"All selected document records ({len(source_rows):,})"):
-                st.dataframe(
-                    [{"File": name, "Location": location, "Record": body}
-                     for name, location, body in source_rows],
-                    hide_index=True,
-                )
+                show_records(st, source_rows, f"{page}_all")
             scope = tuple((name, s.hashes.get(name)) for name in files)
             question = st.chat_input("Ask this module about your documents", key="module_question")
             if question:
