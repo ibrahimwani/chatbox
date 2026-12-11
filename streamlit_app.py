@@ -137,6 +137,7 @@ if page in ("BOM","Records"):
     with st.container(key="dataarea"):
         if page=="BOM":
             st.subheader("Bill of materials")
+            st.caption("See which components go into a product and the quantity required per assembly.")
             bom_rows = [
                 {"File": name, "Location": location, "Record": body}
                 for filename in files
@@ -152,9 +153,12 @@ if page in ("BOM","Records"):
             st.dataframe([{"Part":part,"Description":label,"Quantity":qty} for part,label,qty in [("FL-10","Flange body",1),("BR-20","Bolt, M10 × 20",4),("WS-10","Washer, M10",4)]],hide_index=True)
         else:
             st.subheader("Source records")
+            st.caption("Browse the extracted rows and sections from your selected documents.")
             st.dataframe([{"File":r[0],"Location":r[1],"Record":r[2]} for name in files for r in s.indexes[name].rows],hide_index=True)
     st.stop()
 if page=="Drawing Room":
+    st.subheader("Drawing Room")
+    st.caption("Explore the demo assembly drawing and find source records for its highlighted part.")
     drawing,chat=st.columns([1.58,1],gap="small")
     with drawing:
         components.html(Path(__file__).with_name("drawing_room.html").read_text(encoding="utf-8"),height=630)
@@ -171,6 +175,7 @@ with chat,st.container(key="deskchat"):
                 st.text(f"{name} · {loc}\n{body}")
     else:
         st.subheader("AI Factory Manager" if page == "AI Factory Manager" else "Chat")
+        st.caption(MODULES[page][1] if page in MODULES else "Ask a question by text or voice and see the source records behind the answer.")
     choice = None
     if files == ["Factory demo.xlsx"]:
         with st.expander("Sample questions"):
