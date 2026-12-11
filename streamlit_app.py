@@ -12,8 +12,8 @@ from document_index import DocumentIndex
 
 st.set_page_config(page_title="FactoryDesk | Drawing Room",page_icon="⚙️",layout="wide")
 st.html("""<style>
-.stApp{background:#092630}.stMainBlockContainer{max-width:1800px;padding:4.25rem 1.3rem 1.2rem}.stAppHeader{background:#092630}
-.brand{font:750 26px system-ui;color:white;letter-spacing:-1px}.brand b{color:#ff7969}
+.stApp{background:#f1f5f9}.stMainBlockContainer{max-width:1800px;padding:4.25rem 1.3rem 1.2rem}.stAppHeader{background:#f1f5f9}
+.brand{font:750 26px system-ui;color:#152630;letter-spacing:-1px}.brand b{color:#ff7969}
 .st-key-nav button{color:white;background:#163945;border-color:#375763}.st-key-nav button[aria-pressed=true]{background:#506772}
 .st-key-deskchat,.st-key-dataarea{background:white;color:#152630;border-radius:14px;padding:20px;border:1px solid #dae3e5}
 .st-key-deskchat [data-testid="stChatMessage"] :is(p,pre,code,li,td,th){color:#162734}
@@ -58,7 +58,8 @@ with menu:
     st.header("Source files")
     st.caption("Readable formats: CSV, XLSX, PDF, DOCX, DOC, ODT, RTF, TXT, Markdown, LOG and JSON.")
     uploads = st.file_uploader("Add factory records", accept_multiple_files=True)
-    uploaded = False
+    uploaded = []
+    failed = False
     for f in uploads:
         raw=f.getvalue()
         digest=hashlib.sha256(raw).hexdigest()
@@ -71,15 +72,21 @@ with menu:
                     rows = s.indexes[f.name].rows
                     details = f"{Path(f.name).suffix.upper().lstrip('.')} · {len(raw):,} bytes · {len(rows):,} extracted records"
                     s.history.append((None, f"**{escape(f.name)}**\n\n{details}", list(enumerate(rows, 1))))
-                    uploaded = True
+                    uploaded.append(f.name)
                 s.hashes[f.name]=digest
             except Exception as exc:
-                st.error(f"{f.name}: {exc}")
-    if uploaded and page != "Chat":
+                failed = True
+                s.history.append((None, f"**{escape(f.name)}** could not be read.\n\n{escape(str(exc))}", []))
+                s.hashes[f.name] = digest
+    if uploaded:
+        s.source_files = list(dict.fromkeys([name for name in s.get("source_files", []) if name != "Factory demo.xlsx"] + uploaded))
+    if (uploaded or failed) and page != "Chat":
         s.open_upload_chat = True
         st.rerun()
     available=[r[0] for r in s.db.execute("SELECT DISTINCT file FROM evidence")]
-    files=st.multiselect("Use these files",available,default=[n for n in available if n!="Factory demo.xlsx"] or available)
+    if "source_files" not in s:
+        s.source_files = [name for name in available if name != "Factory demo.xlsx"] or available
+    files = st.multiselect("Use these files", available, key="source_files")
     for name in files:
         ix = s.indexes[name]
         st.success(f"{name}: analyzed {len(ix.rows):,} readable records. Ready for questions.")
